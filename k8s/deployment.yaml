@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quote-board
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: quote-board
+  template:
+    metadata:
+      labels:
+        app: quote-board
+    spec:
+      containers:
+        - name: quote-board
+          image: ghcr.io/dr-musa-bala/quote-board:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
