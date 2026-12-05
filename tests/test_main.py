@@ -12,3 +12,8 @@ def test_get_quote():
     response = client.get("/")
     assert response.status_code == 200
     assert "quote" in response.json()
+
+def test_metrics():
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert "http_requests_total" in response.text
