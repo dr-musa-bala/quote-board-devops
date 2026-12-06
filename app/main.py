@@ -10,6 +10,7 @@ QUOTES = [
     "Small, frequent deployments beat big, scary releases.",
     "If it isn't monitored, it isn't in production.",
     "Treat your servers like cattle, not pets."
+    "Be gentle with the fragile vessels"
 ]
 
 @app.get("/health")
