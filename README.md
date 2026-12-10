@@ -1,3 +1,5 @@
+[![CI - Test, Build & Push](https://github.com/dr-musa-bala/quote-board-devops/actions/workflows/ci.yml/badge.svg)](https://github.com/dr-musa-bala/quote-board-devops/actions)
+
 # Quote Board DevOps — End-to-End Cloud-Native CI/CD & GitOps Pipeline
 
 A production-patterned FastAPI microservice deployed on Kubernetes with automated container builds via **GitHub Actions**, immutable image tagging on **GitHub Container Registry (GHCR)**, declarative pull-based continuous delivery via **ArgoCD**, and **Prometheus** telemetry instrumentation.
