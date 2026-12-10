@@ -3,8 +3,21 @@ name: CI - Test, Build & Push
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - "argocd/**"
   pull_request:
     branches: [ "main" ]
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - "argocd/**"
+
+# Queue runs one at a time on the same branch so two bots never collide on git push
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -49,7 +62,7 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/quote-board:latest
             ghcr.io/${{ github.repository_owner }}/quote-board:${{ github.sha }}
-      
+
       # 5. Update Kubernetes manifest with the immutable commit SHA (GitOps CD trigger)
       - name: Update image tag in k8s/deployment.yaml
         if: github.event_name == 'push'
@@ -60,6 +73,3 @@ jobs:
           git add k8s/deployment.yaml
           git commit -m "chore(cd): bump image tag to ${{ github.sha }} [skip ci]" || exit 0
           git push
-        
-
-            
