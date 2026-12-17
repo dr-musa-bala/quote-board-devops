@@ -1,0 +1,33 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: quote-board-alerts
+  namespace: default
+  labels:
+    app: quote-board
+    release: prometheus
+spec:
+  groups:
+    - name: quote-board.rules
+      rules:
+        - alert: QuoteBoardTargetDown
+          expr: absent(up{job="quote-board-service"} == 1)
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Quote Board service is down or has 0 healthy targets"
+            description: "Prometheus has no healthy scrape target for quote-board-service for more than 1 minute."
+
+        - alert: QuoteBoardHighP95Latency
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum(rate(http_request_duration_seconds_bucket[2m])) by (le)
+            ) > 1
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Quote Board p95 latency above 1s"
+            description: "p95 request latency is {{ $value }}s over the last 2 minutes."
