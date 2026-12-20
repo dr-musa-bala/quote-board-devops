@@ -1,3 +1,5 @@
+# --- Default Trust Policy (Local / Floci / EC2) ---
+
 data "aws_iam_policy_document" "service_assume_role" {
   statement {
     effect  = "Allow"
@@ -10,11 +12,69 @@ data "aws_iam_policy_document" "service_assume_role" {
   }
 }
 
+# --- EKS IRSA Trust Policies (OIDC Web Identity) ---
+
+data "aws_iam_policy_document" "api_irsa_assume_role" {
+  count = var.enable_irsa ? 1 : 0
+
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [var.eks_oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${var.eks_oidc_provider_url}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${var.eks_oidc_provider_url}:sub"
+      values   = ["system:serviceaccount:${var.k8s_namespace}:quote-board-api"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "worker_irsa_assume_role" {
+  count = var.enable_irsa ? 1 : 0
+
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [var.eks_oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${var.eks_oidc_provider_url}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${var.eks_oidc_provider_url}:sub"
+      values   = ["system:serviceaccount:${var.k8s_namespace}:quote-board-worker"]
+    }
+  }
+}
+
 # --- API / Producer Role (S3 quotes/* + SNS Publish) ---
 
 resource "aws_iam_role" "api_role" {
-  name               = "${var.project_name}-api-role"
-  assume_role_policy = data.aws_iam_policy_document.service_assume_role.json
+  name = "${var.project_name}-api-role"
+  assume_role_policy = var.enable_irsa ? (
+    data.aws_iam_policy_document.api_irsa_assume_role[0].json
+    ) : (
+    data.aws_iam_policy_document.service_assume_role.json
+  )
 }
 
 data "aws_iam_policy_document" "api_least_privilege" {
@@ -61,8 +121,12 @@ resource "aws_iam_role_policy" "api_inline" {
 # --- Worker / Consumer Role (SQS Receive/Ack on main queue only) ---
 
 resource "aws_iam_role" "worker_role" {
-  name               = "${var.project_name}-worker-role"
-  assume_role_policy = data.aws_iam_policy_document.service_assume_role.json
+  name = "${var.project_name}-worker-role"
+  assume_role_policy = var.enable_irsa ? (
+    data.aws_iam_policy_document.worker_irsa_assume_role[0].json
+    ) : (
+    data.aws_iam_policy_document.service_assume_role.json
+  )
 }
 
 data "aws_iam_policy_document" "worker_least_privilege" {
