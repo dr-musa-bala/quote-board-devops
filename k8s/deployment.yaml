@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: quote-board
-          image: ghcr.io/dr-musa-bala/quote-board:145f38a617660edbf462148888dc02aaa6450549
+          image: ghcr.io/dr-musa-bala/quote-board:46c2612fa6d3384e1bebf037828e56d33e19cc2b
           imagePullPolicy: Always
           ports:
             - containerPort: 8000
