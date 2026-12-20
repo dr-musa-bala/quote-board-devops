@@ -1,0 +1,39 @@
+name: Terraform Check
+
+on:
+  push:
+    paths:
+      - "aws-foundation-tf/**"
+      - ".github/workflows/terraform-check.yml"
+  pull_request:
+    paths:
+      - "aws-foundation-tf/**"
+      - ".github/workflows/terraform-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aws-foundation-tf
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      - name: Initialize (no backend)
+        run: terraform init -backend=false
+
+      - name: Validate configuration
+        run: terraform validate
