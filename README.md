@@ -289,3 +289,55 @@ cd aws-foundation-tf
 terraform init
 terraform validate
 terraform apply
+
+## AWS Foundation & Event-Driven Messaging (`aws-foundation-tf/`)
+
+Alongside the local Minikube deployment, `aws-foundation-tf/` models a production-style AWS foundation using **Terraform** (`hashicorp/aws` `5.100.0`) against **Floci** (`localhost:4566`)—a local, zero-cost AWS emulator—so infrastructure changes, IAM boundaries, and failure drills can be validated without live cloud charges.
+
+### Core Infrastructure Provisioned
+* **Networking (VPC):** Custom `10.20.0.0/16` VPC in `me-central-1` with DNS support/hostnames enabled, an Internet Gateway, **2 public subnets** (routed to the IGW), and **2 private subnets** (no default internet route).
+* **Storage (S3):** Private uploads bucket (`quote-board-uploads-000000000000-me-central-1`) with **versioning enabled**, **AES-256 server-side encryption**, and **all public access blocks enabled**.
+* **Identity & Access (IAM — Least Privilege Split):**
+  * **API / Producer Role (`quote-board-api-role`):** Scoped to `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the `quotes/*` prefix (plus `s3:ListBucket` restricted via `s3:prefix` condition) and `sns:Publish` on `quote-board-events`.
+  * **Worker / Consumer Role (`quote-board-worker-role`):** Scoped strictly to `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes`, and `sqs:ChangeMessageVisibility` on `quote-board-worker-queue` (no S3 write or SNS publish access).
+* **EKS-Ready IAM (IRSA Toggle):**
+  * Controlled by `var.enable_irsa` (`false` by default for Floci/EC2 emulation).
+  * When set to `true` with `eks_oidc_provider_arn` and `eks_oidc_provider_url`, both roles switch to `sts:AssumeRoleWithWebIdentity` trust policies scoped via `:aud` (`sts.amazonaws.com`) and `:sub` (`system:serviceaccount:<namespace>:quote-board-api` / `quote-board-worker`).
+* **Event-Driven Messaging (SNS → SQS → DLQ):**
+  * **SNS Topic (`quote-board-events`):** Broadcasts domain events (e.g., `quote.created`).
+  * **SQS Worker Queue (`quote-board-worker-queue`):** Decouples event producers from background workers with `raw_message_delivery = true` and a `30s` visibility timeout.
+  * **SQS Dead-Letter Queue (`quote-board-worker-dlq`):** Captures poison messages after `maxReceiveCount = 3` failed processing attempts (14-day retention for inspection and replay).
+  * **Queue Resource Policy:** Restricts `sqs:SendMessage` strictly to the `quote-board-events` topic ARN (`aws:SourceArn`).
+
+### Verified Workflows & CI
+* **Terraform Lifecycle:** Clean `terraform apply` across the full VPC, S3, SNS, SQS/DLQ, and split IAM foundation (`api_role_arn`, `worker_role_arn`, `vpc_id`, subnet IDs, bucket name, topic ARN, queue URLs).
+* **SNS → SQS Smoke Test:** Published a `quote.created` event via `aws sns publish`, confirmed intact JSON delivery (`raw_message_delivery`) in `quote-board-worker-queue`, and acknowledged it via `delete-message`.
+* **DLQ Redrive Drill:** Simulated a failing worker by reading a test event (`q-dlq-test`) across 3 visibility-timeout cycles (`ApproximateReceiveCount`: `1` → `2` → `3`) without deleting it, verifying redrive handling toward `quote-board-worker-dlq`.
+* **GitHub Actions CI (`.github/workflows/terraform-check.yml`):** Automatically runs `terraform fmt -check -recursive`, `terraform init -backend=false`, and `terraform validate` on pushes and PRs touching `aws-foundation-tf/`—no AWS credentials required.
+
+### Architecture Flow
+1. **Producer / API** (`quote-board-api-role`) writes uploads to `quotes/*` in S3 and publishes JSON events to `quote-board-events` (SNS).
+2. **SNS** fans out raw messages directly into `quote-board-worker-queue` (SQS).
+3. **Worker** (`quote-board-worker-role`) polls SQS, processes the job, and deletes the message using its `ReceiptHandle`.
+4. **Failure Path:** Unacknowledged messages reappear after `30s` and move to `quote-board-worker-dlq` after exceeding `maxReceiveCount = 3`.
+
+### Reproducing Locally with Floci
+```bash
+export AWS_ENDPOINT_URL="http://localhost:4566"
+export AWS_DEFAULT_REGION="me-central-1"
+export AWS_ACCESS_KEY_ID="test"
+export AWS_SECRET_ACCESS_KEY="test"
+
+cd aws-foundation-tf
+terraform init
+terraform validate
+terraform apply
+```
+
+### Previewing EKS IRSA Mode (Dry Run)
+```bash
+terraform plan \
+  -var="enable_irsa=true" \
+  -var="eks_oidc_provider_arn=arn:aws:iam::123456789012:oidc-provider/[oidc.eks.me-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E](https://oidc.eks.me-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E)" \
+  -var="eks_oidc_provider_url=[oidc.eks.me-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E](https://oidc.eks.me-central-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B716D3041E)"
+
